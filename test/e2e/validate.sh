@@ -95,14 +95,32 @@ install_strategy="$(doc '.items[] | select(.kind=="ClusterManagementAddOn") | .s
 [[ "${install_strategy}" == "Placements" ]] \
   || fail "ClusterManagementAddOn installStrategy is '${install_strategy}', expected 'Placements'"
 
-placement="$(doc '.items[] | select(.kind=="ClusterManagementAddOn") | .spec.installStrategy.placements[0] | "\(.namespace)/\(.name) \(.rolloutStrategy.type)"')"
-[[ "${placement}" == "open-cluster-management-global-set/global All" ]] \
-  || fail "installStrategy placement is '${placement}', expected 'open-cluster-management-global-set/global All'"
+placement="$(doc '.items[] | select(.kind=="ClusterManagementAddOn") | .spec.installStrategy.placements[0] | "\(.namespace)/\(.name)"')"
+[[ "${placement}" == "open-cluster-management-global-set/global" ]] \
+  || fail "installStrategy placement is '${placement}', expected 'open-cluster-management-global-set/global'"
 pass "ClusterManagementAddOn installs via the global Placement (${placement})"
+
+# The chart leaves rolloutStrategy out and the API defaults it to All. It only
+# paces config changes to clusters the Placement already selects; it does not
+# select clusters or control OLM upgrades of the operator.
+if grep -q 'rolloutStrategy' "${rendered}"; then
+  fail "rendered chart sets rolloutStrategy; leave it to the API default"
+fi
+rollout="$(doc '.items[] | select(.kind=="ClusterManagementAddOn") | .spec.installStrategy.placements[0].rolloutStrategy.type')"
+[[ "${rollout}" == "All" ]] \
+  || fail "hub defaults rolloutStrategy.type to '${rollout}', expected 'All'"
+pass "chart omits rolloutStrategy; the hub defaults it to All"
 
 # That Placement must exist on the hub, or the add-on reaches no cluster.
 hub -n open-cluster-management-global-set get placement global >/dev/null 2>&1 \
   || fail "Placement 'global' not found in open-cluster-management-global-set on this hub"
 pass "Placement global exists in open-cluster-management-global-set"
+
+# The add-on installs cert-manager and nothing else: the Subscription package is
+# fixed in the AddOnTemplate, not a variable an override could change.
+sub_package="$(doc '.items[] | select(.kind=="AddOnTemplate") | .spec.agentSpec.workload.manifests[] | select(.kind=="Subscription") | .spec.name')"
+[[ "${sub_package}" == "${OPERATOR_PACKAGE}" ]] \
+  || fail "AddOnTemplate Subscription package is '${sub_package}', expected '${OPERATOR_PACKAGE}'"
+pass "AddOnTemplate Subscription package is pinned to ${OPERATOR_PACKAGE}"
 
 log "Rendered chart is valid"
